@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.1
+
+- Tracks async transformation preload completion and resets state per match so replays without Stadium preload don't crash.
+
 ## 1.0.0
 
 - Made for mod API 1.0, so it keeps working on every tgg-melee 1.x.

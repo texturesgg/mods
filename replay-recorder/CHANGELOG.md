@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.1
+
+- Notifies tgg-studio when a replay file finishes saving so the Replays list updates immediately.
+
 ## 1.0.0
 
 - A match with more than 4 players isn't recorded, since a replay holds 4. The log says so.

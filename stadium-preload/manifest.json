@@ -2,7 +2,7 @@
   "api": "tgg-melee/1",
   "id": "tgg.stadium-preload",
   "name": "Preloaded Stadium transformations",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Pokémon Stadium loads its next transformation early, like Slippi's preload option.",
   "icon": "icon.png",
   "tags": [

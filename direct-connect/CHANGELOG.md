@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.1
+
+- Reports live queue, room, and matched player state to tgg-studio over the companion channel, and accepts in-place queue search, room host/join/leave, and leave-match commands.
+
 ## 1.0.0
 
 - Rooms take as many games as netplay plays together (4 today). Each joiner connects to the host; the host leads the menus. If anyone leaves, the others connect again by themselves and the room says who left. Once the host starts, the room takes nobody new until that session ends.

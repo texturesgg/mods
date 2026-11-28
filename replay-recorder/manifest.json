@@ -2,7 +2,7 @@
   "api": "tgg-melee/1",
   "id": "tgg.replay-recorder",
   "name": "Replay recorder",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "experimental": true,
   "description": "Saves every VS match as a Slippi replay (.slp).",
   "icon": "icon.png",
