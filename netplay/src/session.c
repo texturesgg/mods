@@ -86,6 +86,8 @@ static struct {
     int have_match;       /* a joiner: the host's match arrived */
     uint32_t number, seed;
     uint8_t console[TGG_CONSOLE_MATCH_SIZE];
+    uint32_t flags;
+    uint8_t player_side[TGG_MATCH_PLAYERS];
     uint32_t last_number; /* the last match started */
 } sn;
 
@@ -456,24 +458,42 @@ static uint32_t fresh_seed(void)
     return seed;
 }
 
+static void encode_match_msg(uint8_t msg[WIRE_MATCH_MSG_BYTES], uint32_t number, uint32_t seed,
+                             const tgg_match* data)
+{
+    put_be32(msg, number);
+    put_be32(msg + 4, seed);
+    memcpy(msg + 8, data->console, TGG_CONSOLE_MATCH_SIZE);
+    put_be32(msg + 8 + TGG_CONSOLE_MATCH_SIZE, data->flags);
+    memcpy(msg + 8 + TGG_CONSOLE_MATCH_SIZE + 4, data->player_side, TGG_MATCH_PLAYERS);
+}
+
+static void decode_match_msg(const uint8_t* msg, uint32_t* number, uint32_t* seed, tgg_match* data)
+{
+    memset(data, 0, sizeof *data);
+    *number = get_be32(msg);
+    *seed = get_be32(msg + 4);
+    memcpy(data->console, msg + 8, TGG_CONSOLE_MATCH_SIZE);
+    data->flags = get_be32(msg + 8 + TGG_CONSOLE_MATCH_SIZE);
+    memcpy(data->player_side, msg + 8 + TGG_CONSOLE_MATCH_SIZE + 4, TGG_MATCH_PLAYERS);
+}
+
 /* The host: its game's menus set up a match, which every game plays */
 static int provider_offer_match(const tgg_match* data)
 {
-    int ports[SIDES];
-    const int humans = match_ports(data, ports);
-    if (!hosting() || ss.state != NETPLAY_CONNECTED || humans != ss.players) {
+    int seats[SIDES];
+    const int humans = match_resolve_seats(data, ss.players, seats);
+    if (!hosting() || ss.state != NETPLAY_CONNECTED || humans < 1) {
         tgg_log("can't play the game's match: %s", !hosting() ? "not hosting"
                 : ss.state != NETPLAY_CONNECTED ? "not between matches"
-                : "it doesn't have one human player for each game");
+                : "invalid human player seats for this session");
         tgg_log("(state %d, %d humans for %d games)", ss.state, humans, ss.players);
         return -1;
     }
-    uint8_t msg[8 + TGG_CONSOLE_MATCH_SIZE];
+    uint8_t msg[WIRE_MATCH_MSG_BYTES];
     sn.number = sn.last_number + 1;
     sn.seed = fresh_seed();
-    put_be32(msg, sn.number);
-    put_be32(msg + 4, sn.seed);
-    memcpy(msg + 8, data->console, TGG_CONSOLE_MATCH_SIZE);
+    encode_match_msg(msg, sn.number, sn.seed, data);
     /* From the game's VS mode, in simulation code */
     queue_later = 1;
     const int queued = queue_all(MSG_OFFER, 0, msg, (int) sizeof msg, -1);
@@ -538,11 +558,13 @@ static void got_msg(int link, const WireMsg* m)
             *in = *m;
             in->from = (uint8_t) from;
         }
-    } else if (m->kind == MSG_MATCH && !hosting() && m->len == 8 + TGG_CONSOLE_MATCH_SIZE) {
+    } else if (m->kind == MSG_MATCH && !hosting() && m->len == WIRE_MATCH_MSG_BYTES) {
+        tgg_match tmp;
+        decode_match_msg(m->data, &sn.number, &sn.seed, &tmp);
+        memcpy(sn.console, tmp.console, TGG_CONSOLE_MATCH_SIZE);
+        sn.flags = tmp.flags;
+        memcpy(sn.player_side, tmp.player_side, TGG_MATCH_PLAYERS);
         sn.have_match = 1;
-        sn.number = get_be32(m->data);
-        sn.seed = get_be32(m->data + 4);
-        memcpy(sn.console, m->data + 8, TGG_CONSOLE_MATCH_SIZE);
     } else if (m->kind == MSG_READY && hosting()) {
         sn.ready[link] = 1;
     } else if (m->kind == MSG_INPUT && m->len == 8 && from < ss.players) {
@@ -554,13 +576,13 @@ static void got_msg(int link, const WireMsg* m)
         }
     } else if (m->kind == MSG_POST) {
         tgg_session_posted(from, m->data, m->len);
-    } else if (m->kind == MSG_OFFER && !hosting() && m->len == 8 + TGG_CONSOLE_MATCH_SIZE &&
+    } else if (m->kind == MSG_OFFER && !hosting() && m->len == WIRE_MATCH_MSG_BYTES &&
                ss.state == NETPLAY_CONNECTED) {
         static tgg_match data;
-        memset(&data, 0, sizeof data);
-        memcpy(data.console, m->data + 8, TGG_CONSOLE_MATCH_SIZE);
-        sn.last_number = get_be32(m->data);
-        match_expect(sn.last_number, get_be32(m->data + 4), &data);
+        uint32_t number = 0, seed = 0;
+        decode_match_msg(m->data, &number, &seed, &data);
+        sn.last_number = number;
+        match_expect(sn.last_number, seed, &data);
         tgg_session_match_offered(&data);
     }
 }
@@ -1019,6 +1041,8 @@ static void maybe_start(void)
     static tgg_match data;
     memset(&data, 0, sizeof data);
     memcpy(data.console, sn.console, TGG_CONSOLE_MATCH_SIZE);
+    data.flags = sn.flags;
+    memcpy(data.player_side, sn.player_side, TGG_MATCH_PLAYERS);
     memset(sn.ready, 0, sizeof sn.ready);
     sn.have_match = 0;
     sn.last_number = sn.number;
@@ -1301,17 +1325,19 @@ int netplay_play(const tgg_match* data)
         return -1;
     }
     if (hosting()) {
-        int ports[SIDES];
-        if (netplay_lock() != 0 || data == NULL || match_ports(data, ports) != ss.players) {
+        int seats[SIDES];
+        if (netplay_lock() != 0 || data == NULL ||
+            match_resolve_seats(data, ss.players, seats) < 1)
+        {
             return -1;
         }
-        uint8_t msg[8 + TGG_CONSOLE_MATCH_SIZE];
+        uint8_t msg[WIRE_MATCH_MSG_BYTES];
         sn.number = sn.last_number + 1;
         sn.seed = fresh_seed();
         memcpy(sn.console, data->console, TGG_CONSOLE_MATCH_SIZE);
-        put_be32(msg, sn.number);
-        put_be32(msg + 4, sn.seed);
-        memcpy(msg + 8, sn.console, TGG_CONSOLE_MATCH_SIZE);
+        sn.flags = data->flags;
+        memcpy(sn.player_side, data->player_side, TGG_MATCH_PLAYERS);
+        encode_match_msg(msg, sn.number, sn.seed, data);
         if (queue_all(MSG_MATCH, 0, msg, (int) sizeof msg, -1) != 0) {
             return -1;
         }

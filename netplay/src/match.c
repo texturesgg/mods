@@ -74,8 +74,9 @@ static struct {
     int abandoned;    /* the session ended during it: no more holding */
     int reported;     /* its summary is in the log */
     uint32_t seed;
-    int players;
-    int ports[SIDES]; /* each side's controller port */
+    int active_count;         /* active human players in this match */
+    int port_of_side[SIDES];  /* each session side's controller port (0..3), or -1 if spectating */
+    int playing;              /* nonzero if this game plays an active port */
     int controller;   /* the port of this person's controller, or -1 */
     uint32_t hash;    /* this game's match setup */
     int link_in[NET_PEERS]; /* a packet of this match came on the link */
@@ -128,6 +129,7 @@ static void reset(uint32_t number, uint32_t seed)
     ss.desync[0] = '\0';
     mt.last_sync_hold = -100;
     for (int s = 0; s < SIDES; s++) {
+        mt.port_of_side[s] = -1;
         mt.last[s] = -1;
         for (int i = 0; i < HIST; i++) {
             mt.in[s][i].frame = mt.used[s][i].frame = -1;
@@ -162,31 +164,80 @@ static void put(Slot* ring, int frame, const WireInput* in)
     s->in = *in;
 }
 
-int match_ports(const tgg_match* data, int ports[SIDES])
+static int side_active(int s)
 {
-    int n = 0;
+    return s >= 0 && s < ss.players && mt.port_of_side[s] >= 0;
+}
+
+/* Whether link `link` carries an active player's inputs to/from this game */
+static int link_carries_active(int link)
+{
+    return ss.side == 0 ? side_active(link_side(link)) : 1;
+}
+
+int match_resolve_seats(const tgg_match* data, int session_players, int port_of_side[SIDES])
+{
+    for (int s = 0; s < SIDES; s++) {
+        port_of_side[s] = -1;
+    }
+    if (data == NULL || session_players < 1 || session_players > SIDES) {
+        return -1;
+    }
+    int humans = 0;
+    int has_explicit = 0;
     for (int i = 0; i < 4; i++) {
-        if (tgg_match_player(data, i) == TGG_PLAYER_HUMAN && n < SIDES) {
-            ports[n++] = i;
+        if (tgg_match_player(data, i) == TGG_PLAYER_HUMAN) {
+            humans++;
+            if (tgg_match_player_side(data, i) >= 0) {
+                has_explicit = 1;
+            }
         }
     }
-    return n > 0 ? n : -1;
+    if (humans <= 0 || humans > session_players) {
+        return -1;
+    }
+    if (has_explicit) {
+        for (int i = 0; i < 4; i++) {
+            if (tgg_match_player(data, i) != TGG_PLAYER_HUMAN) {
+                continue;
+            }
+            const int side = tgg_match_player_side(data, i);
+            if (side < 0 || side >= session_players || port_of_side[side] >= 0) {
+                return -1;
+            }
+            port_of_side[side] = i;
+        }
+    } else {
+        int s = 0;
+        for (int i = 0; i < 4; i++) {
+            if (tgg_match_player(data, i) == TGG_PLAYER_HUMAN) {
+                port_of_side[s++] = i;
+            }
+        }
+    }
+    return humans;
 }
 
 int match_begin(uint32_t number, uint32_t seed, const tgg_match* data)
 {
     reset(number, seed);
-    mt.players = match_ports(data, mt.ports);
-    if (mt.players != ss.players) {
+    mt.active_count = match_resolve_seats(data, ss.players, mt.port_of_side);
+    if (mt.active_count < 1) {
         return -1;
     }
+    mt.playing = side_active(ss.side);
     if (tgg_screen_play_match(data) != 0) {
         return -1;
     }
     ss.state = NETPLAY_PLAYING;
     mt.started_ms = net_now_ms();
-    tgg_log("match %u: %d games, side %d plays port %d", number, mt.players, ss.side,
-            mt.ports[ss.side] + 1);
+    if (mt.playing) {
+        tgg_log("match %u: %d active / %d games, side %d plays port %d", number, mt.active_count,
+                ss.players, ss.side, mt.port_of_side[ss.side] + 1);
+    } else {
+        tgg_log("match %u: %d active / %d games, side %d spectates", number, mt.active_count,
+                ss.players, ss.side);
+    }
     return 0;
 }
 
@@ -198,34 +249,42 @@ void match_expect_boot(void)
 void match_expect(uint32_t number, uint32_t seed, const tgg_match* data)
 {
     reset(number, seed);
-    mt.players = match_ports(data, mt.ports);
+    mt.active_count = match_resolve_seats(data, ss.players, mt.port_of_side);
+    mt.playing = side_active(ss.side);
     ss.state = NETPLAY_PLAYING;
-    tgg_log("match %u: %d games, side %d plays port %d (from the game's menus)", number,
-            mt.players, ss.side, mt.ports[ss.side] + 1);
+    if (mt.playing) {
+        tgg_log("match %u: %d active / %d games, side %d plays port %d (from the game's menus)",
+                number, mt.active_count, ss.players, ss.side, mt.port_of_side[ss.side] + 1);
+    } else {
+        tgg_log("match %u: %d active / %d games, side %d spectates (from the game's menus)",
+                number, mt.active_count, ss.players, ss.side);
+    }
 }
 
 /* The boot's match: side s plays port s + 1, or as TGG_NETPLAY_PLAYERS
  * ("1,3,4") or the replay say */
 static void boot_ports(void)
 {
-    mt.players = ss.players;
+    mt.active_count = ss.players;
     for (int s = 0; s < SIDES; s++) {
-        mt.ports[s] = s;
+        mt.port_of_side[s] = s < ss.players ? s : -1;
     }
     if (ss.replay) {
-        mt.ports[0] = replaytest_port(0);
-        mt.ports[1] = replaytest_port(1);
+        mt.port_of_side[0] = replaytest_port(0);
+        mt.port_of_side[1] = replaytest_port(1);
+        mt.playing = side_active(ss.side);
         return;
     }
     const char* players = getenv("TGG_NETPLAY_PLAYERS");
     int p[SIDES] = { 0 };
     if (players != NULL && sscanf(players, "%d,%d,%d,%d", &p[0], &p[1], &p[2], &p[3]) >= 2) {
-        for (int s = 0; s < mt.players; s++) {
+        for (int s = 0; s < ss.players; s++) {
             if (p[s] >= 1 && p[s] <= 4) {
-                mt.ports[s] = p[s] - 1;
+                mt.port_of_side[s] = p[s] - 1;
             }
         }
     }
+    mt.playing = side_active(ss.side);
 }
 
 uint32_t match_number(void)
@@ -241,15 +300,16 @@ uint32_t match_seed(void)
 void match_input_acks(int32_t out[SIDES])
 {
     for (int s = 0; s < SIDES; s++) {
-        out[s] = s < mt.players ? mt.last[s] : -1;
+        out[s] = side_active(s) ? mt.last[s] : -1;
     }
 }
 
-/* Whether link `link` needs side `side`'s inputs from this game: a joiner
- * sends its own to the host, and the host everyone else's to each joiner */
+/* Whether link `link` needs side `side`'s inputs from this game: an active
+ * joiner sends its own to the host, and the host sends every active side's
+ * inputs to every other link (active joiners and spectators alike). */
 static int link_needs(int link, int side)
 {
-    if (side >= mt.players || side == link_side(link)) {
+    if (!side_active(side) || side == link_side(link)) {
         return 0;
     }
     return ss.side == 0 || side == ss.side;
@@ -330,7 +390,33 @@ static void send_inputs(int link)
     p.type = WIRE_INPUT;
     WireInputs* in = &p.u.inputs;
     in->number = mt.number;
-    in->frame = mt.live && !mt.over ? tgg_frame() : -1;
+    if (mt.live && !mt.over) {
+        if (mt.playing || ss.side != 0) {
+            in->frame = tgg_frame();
+        } else {
+            /* Host is spectating: relay the slowest other active peer's
+             * estimated frame so active joiners can still pace each other. */
+            const double frame_ms = 1000.0 / 60.0;
+            const double now_ms = net_now_ms();
+            double slowest = 1e18;
+            for (int l = 0; l < net_peers(); l++) {
+                if (l == link || !ss.link[l].greeted || !side_active(link_side(l)) ||
+                    mt.link_frame[l] <= 0)
+                {
+                    continue;
+                }
+                const double est = mt.link_frame[l] +
+                                   ((now_ms - mt.link_frame_ms[l]) + ss.link[l].rtt_ms / 2) /
+                                       frame_ms;
+                if (est < slowest) {
+                    slowest = est;
+                }
+            }
+            in->frame = slowest < 1e17 ? (int32_t) slowest : -1;
+        }
+    } else {
+        in->frame = -1;
+    }
     in->match = mt.hash;
     /* The newest frame confirmed before this advance: a rollback asked for in
      * this one hasn't run yet, so a frame confirmed now may still change */
@@ -361,12 +447,12 @@ static void send_inputs(int link)
     /* Each side's inputs the link hasn't acknowledged, oldest first, a share
      * of the packet each */
     int sides = 0;
-    for (int s = 0; s < mt.players; s++) {
+    for (int s = 0; s < ss.players; s++) {
         sides += link_needs(link, s);
     }
     const int share = sides > 0 ? budget / sides : 0;
     int total = 0;
-    for (int s = 0; s < mt.players && in->runs < WIRE_MAX_RUNS; s++) {
+    for (int s = 0; s < ss.players && in->runs < WIRE_MAX_RUNS; s++) {
         if (!link_needs(link, s)) {
             continue;
         }
@@ -440,8 +526,8 @@ void match_got_inputs(int link, const WireInputs* in)
         const int s = run->side;
         const int from = next;
         next += run->count;
-        /* The host takes each joiner's own inputs; a joiner, everyone's */
-        if (s >= mt.players || s == ss.side || (ss.side == 0 && s != link_side(link))) {
+        /* The host takes each active joiner's own inputs; a joiner, all active sides' */
+        if (!side_active(s) || s == ss.side || (ss.side == 0 && s != link_side(link))) {
             continue;
         }
         for (int i = 0; i < run->count; i++) {
@@ -526,12 +612,15 @@ static void compare_sums(int confirmed)
  * the first delay frames, and the replay test's */
 static void fill_local(int upto)
 {
+    if (!mt.playing) {
+        return;
+    }
     const int me = ss.side;
     while (mt.last[me] < upto) {
         const int f = mt.last[me] + 1;
         WireInput in = wire_neutral();
         if (ss.replay) {
-            in = replaytest_input(mt.ports[me], f);
+            in = replaytest_input(mt.port_of_side[me], f);
         } else if (f >= ss.delay) {
             /* Live play records the controller in pad_read */
             break;
@@ -553,24 +642,27 @@ static void hold(tgg_advance* adv, int frame)
     }
 }
 
-/* The newest frame every other side's input is known up to */
+/* The newest frame every other active side's input is known up to */
 static int others_known(void)
 {
     int known = INT_MAX;
-    for (int s = 0; s < mt.players; s++) {
-        if (s != ss.side && mt.last[s] < known) {
+    for (int s = 0; s < ss.players; s++) {
+        if (side_active(s) && s != ss.side && mt.last[s] < known) {
             known = mt.last[s];
         }
     }
     return known;
 }
 
-/* Whether every link has this match's inputs from this game, or is in the
- * sudden death after it already */
+/* Whether every active link has this match's inputs from this game, or is in
+ * the sudden death after it already */
 static int next_ready(void)
 {
     for (int l = 0; l < net_peers(); l++) {
-        for (int s = 0; s < mt.players && ss.link[l].greeted && !mt.next_seen[l]; s++) {
+        if (!ss.link[l].greeted || mt.next_seen[l] || !link_carries_active(l)) {
+            continue;
+        }
+        for (int s = 0; s < ss.players; s++) {
             if (link_needs(l, s) && mt.acked[l][s] < mt.last[s]) {
                 return 0;
             }
@@ -583,21 +675,28 @@ static int next_ready(void)
  * this one's */
 static void begin_next(void)
 {
-    const int players = mt.players;
-    int ports[SIDES];
-    memcpy(ports, mt.ports, sizeof ports);
+    const int active_count = mt.active_count;
+    const int playing = mt.playing;
+    int port_of_side[SIDES];
+    memcpy(port_of_side, mt.port_of_side, sizeof port_of_side);
     const int controller = mt.controller;
     const uint32_t hash = mt.next_hash;
     reset(mt.number + 1, mt.seed);
-    mt.players = players;
-    memcpy(mt.ports, ports, sizeof ports);
+    mt.active_count = active_count;
+    mt.playing = playing;
+    memcpy(mt.port_of_side, port_of_side, sizeof port_of_side);
     mt.controller = controller;
     mt.pending = 0;
     mt.live = 1;
     mt.hash = hash;
     mt.started_ms = net_now_ms();
-    tgg_log("match %u: sudden death, %d games, side %d plays port %d", mt.number, mt.players,
-            ss.side, mt.ports[ss.side] + 1);
+    if (mt.playing) {
+        tgg_log("match %u: sudden death, %d active / %d games, side %d plays port %d", mt.number,
+                mt.active_count, ss.players, ss.side, mt.port_of_side[ss.side] + 1);
+    } else {
+        tgg_log("match %u: sudden death, %d active / %d games, side %d spectates", mt.number,
+                mt.active_count, ss.players, ss.side);
+    }
 }
 
 static void on_advance(tgg_advance* adv)
@@ -617,8 +716,8 @@ static void on_advance(tgg_advance* adv)
     if (ss.env && ss.state == NETPLAY_CONNECTED && mt.pending) {
         boot_ports();
         ss.state = NETPLAY_PLAYING;
-        tgg_log("match 1: %d games, side %d plays port %d", mt.players, ss.side,
-                mt.ports[ss.side] + 1);
+        tgg_log("match 1: %d active / %d games, side %d plays port %d", mt.active_count, ss.players,
+                ss.side, mt.port_of_side[ss.side] + 1);
     }
     if (ss.state != NETPLAY_PLAYING) {
         return;
@@ -648,8 +747,9 @@ static void on_advance(tgg_advance* adv)
     }
     const int frame = adv->frame;
     for (int l = 0; l < net_peers(); l++) {
-        if (ss.link[l].greeted && !mt.link_in[l]) {
-            /* The first frame waits for every link to reach the match */
+        if (ss.link[l].greeted && !mt.link_in[l] && (!mt.playing || link_carries_active(l))) {
+            /* The first frame waits for every required link to reach the match
+             * (active players never wait on spectators) */
             if (!mt.waiting_start) {
                 mt.waiting_start = 1;
                 mt.wait_start_ms = net_now_ms();
@@ -701,15 +801,24 @@ static void on_advance(tgg_advance* adv)
     mt.sum_ready = confirmed_before;
     compare_sums(confirmed_before);
 
-    /* Hold when this frame would guess further ahead than a rollback reaches,
-     * or when this game is ahead of one it talks to */
-    const int input_wait = frame - known > ss.max_rollback;
+    /* Hold when this frame would guess further ahead than a rollback reaches
+     * (or for spectators, whenever the frame's real inputs haven't arrived yet),
+     * or when an active player is ahead of an active peer it talks to. */
+    const int input_wait = mt.playing
+                               ? (known != INT_MAX && frame - known > ss.max_rollback)
+                               : (known == INT_MAX || frame > known);
     int wait = input_wait;
-    if (!wait) {
+    if (!wait && mt.playing) {
         const double frame_ms = 1000.0 / 60.0;
         double slowest = 1e18;
         for (int l = 0; l < net_peers(); l++) {
             if (!ss.link[l].greeted || mt.link_frame[l] <= 0) {
+                continue;
+            }
+            /* Active players never pace against spectators; a joiner's link 0
+             * carries either the playing host's frame or the spectating host's
+             * relayed active-peer frame. */
+            if (!link_carries_active(l)) {
                 continue;
             }
             const double now = mt.link_frame[l] +
@@ -805,7 +914,7 @@ static void on_pads(tgg_pads* pads)
         return;
     }
     const int me = ss.side;
-    if (!ss.replay && !tgg_resim() && !mt.over) {
+    if (mt.playing && !ss.replay && !tgg_resim() && !mt.over) {
         /* This person's controller, read now, plays delay frames later */
         const int port = pick_controller(pads->raw);
         if (port != mt.controller && port >= 0) {
@@ -823,7 +932,10 @@ static void on_pads(tgg_pads* pads)
         }
     }
     int played[4] = { 0 };
-    for (int s = 0; s < mt.players; s++) {
+    for (int s = 0; s < ss.players; s++) {
+        if (!side_active(s)) {
+            continue;
+        }
         WireInput in;
         if (have(mt.in[s], frame)) {
             in = at(mt.in[s], frame)->in;
@@ -832,10 +944,10 @@ static void on_pads(tgg_pads* pads)
         } else {
             in = wire_neutral();
         }
-        if (s != me) {
+        if (mt.playing && s != me) {
             put(mt.used[s], frame, &in);
         }
-        const int port = mt.ports[s];
+        const int port = mt.port_of_side[s];
         wire_to_pad(&in, &pads->status[port], &pads->raw[port]);
         played[port] = 1;
     }
@@ -864,10 +976,14 @@ static void report(int ended)
     const int end = tgg_frame();
     char result[200] = "";
     size_t used = 0;
-    for (int s = 0; s < mt.players; s++) {
-        const int port = mt.ports[s];
+    int shown = 0;
+    for (int s = 0; s < ss.players; s++) {
+        if (!side_active(s)) {
+            continue;
+        }
+        const int port = mt.port_of_side[s];
         const int w = snprintf(result + used, sizeof result - used, "%sP%d %d stocks left",
-                               s != 0 ? ", " : "", port + 1, Player_GetStocks(port));
+                               shown++ != 0 ? ", " : "", port + 1, Player_GetStocks(port));
         used = w > 0 && used + (size_t) w < sizeof result ? used + (size_t) w : used;
     }
     uint64_t sum = 0;
@@ -902,11 +1018,15 @@ static void on_match_end(void)
 }
 TGG_ON(match_end, on_match_end);
 
-/* Whether a link still lacks inputs this game sends it */
-static int links_lack(void)
+/* Whether a link still lacks inputs this game sends it (`active_only` skips
+ * spectator links so quitting never hangs on a disconnected spectator) */
+static int links_lack(int active_only)
 {
     for (int l = 0; l < net_peers(); l++) {
-        for (int s = 0; s < mt.players && ss.link[l].greeted; s++) {
+        if (!ss.link[l].greeted || (active_only && !link_carries_active(l))) {
+            continue;
+        }
+        for (int s = 0; s < ss.players; s++) {
             if (link_needs(l, s) && mt.acked[l][s] < mt.last[s]) {
                 return 1;
             }
@@ -918,7 +1038,7 @@ static int links_lack(void)
 void match_linger(void)
 {
     if (mt.number != 0 && (mt.over || mt.abandoned) && ss.state != NETPLAY_FAILED &&
-        links_lack())
+        links_lack(0))
     {
         static double last;
         if (net_now_ms() - last >= 30) {
@@ -934,7 +1054,7 @@ void match_linger_until_done(void)
         report(0);
     }
     const double until = net_now_ms() + 3000;
-    while (net_now_ms() < until && ss.state != NETPLAY_FAILED && mt.number != 0 && links_lack()) {
+    while (net_now_ms() < until && ss.state != NETPLAY_FAILED && mt.number != 0 && links_lack(1)) {
         session_receive();
         send_all_inputs();
         session_send_lobby(1);
@@ -1077,7 +1197,8 @@ static void on_hud(void)
         draw_hud_banner(&b, TGG_UI_BG_FILL, TGG_UI_BORDER_BRIGHT, text);
     } else if (mt.hold_since_ms > 0 && now - mt.hold_since_ms >= 350.0) {
         char text[48];
-        snprintf(text, sizeof text, "Waiting for opponent%s", el);
+        snprintf(text, sizeof text, "%s%s", mt.playing ? "Waiting for opponent" : "Waiting for match",
+                 el);
         draw_hud_banner(&b, TGG_UI_TEXT_GOLD, TGG_UI_BORDER_BRIGHT, text);
     }
 }

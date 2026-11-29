@@ -277,6 +277,15 @@ int tgg_match_player(const tgg_match* match, int player)
     return player < fz_players ? TGG_PLAYER_HUMAN : TGG_PLAYER_NONE;
 }
 
+int tgg_match_player_side(const tgg_match* match, int player)
+{
+    if (match == NULL || player < 0 || player >= TGG_MATCH_PLAYERS) {
+        return -1;
+    }
+    const uint8_t v = match->player_side[player];
+    return v > 0 ? (int) v - 1 : -1;
+}
+
 int tgg_match_stage_number(const tgg_match* match)
 {
     (void) match;
@@ -415,6 +424,36 @@ float tgg_draw_text(float x, float y, float size, tgg_color color, int align, co
 {
     (void) x, (void) y, (void) color, (void) align;
     return size * (float) strlen(text);
+}
+
+float tgg_draw_text_width(float size, const char* text)
+{
+    return size * (float) strlen(text);
+}
+
+void tgg_draw_rect_outline(float x, float y, float w, float h, float width, tgg_color color)
+{
+    (void) x, (void) y, (void) w, (void) h, (void) width, (void) color;
+}
+
+void tgg_draw_polygon(const float* points, int count, tgg_color color)
+{
+    (void) points, (void) count, (void) color;
+}
+
+void tgg_draw_polygon_outline(const float* points, int count, float width, tgg_color color)
+{
+    (void) points, (void) count, (void) width, (void) color;
+}
+
+void tgg_draw_circle(float x, float y, float radius, tgg_color color)
+{
+    (void) x, (void) y, (void) radius, (void) color;
+}
+
+void tgg_draw_circle_outline(float x, float y, float radius, float width, tgg_color color)
+{
+    (void) x, (void) y, (void) radius, (void) width, (void) color;
 }
 
 void tgg_log_(const void* self, const char* fmt, ...)

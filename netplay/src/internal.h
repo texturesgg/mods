@@ -160,7 +160,8 @@ int wire_same(const WireInput* a, const WireInput* b);
 #define SIDES (NET_PEERS + 1)
 
 #define WIRE_MAGIC 0x4e474754u /* "TGGN" */
-#define WIRE_VERSION 9
+#define WIRE_VERSION 10
+#define WIRE_MATCH_MSG_BYTES (8 + TGG_CONSOLE_MATCH_SIZE + 4 + TGG_MATCH_PLAYERS)
 enum {
     WIRE_HELLO = 1,
     WIRE_INPUT = 2,
@@ -408,8 +409,9 @@ void match_linger(void);
 void match_linger_until_done(void);
 /* The session ended during a match: stop holding, leave it */
 void match_abandon(void);
-/* A match's human ports, in port order: how many, or -1 for none */
-int match_ports(const tgg_match* data, int ports[SIDES]);
+/* Resolves which controller port (0..3) each session side plays, or -1 for
+ * spectators/unused sides. Returns active player count (>= 1), or -1 if invalid. */
+int match_resolve_seats(const tgg_match* data, int session_players, int port_of_side[SIDES]);
 
 /* ---- replaytest.c: TGG_NETPLAY_REPLAY=<file.slp>, two games play a Slippi
  * replay against each other: each boots its match, plays one side's recorded

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.1
+
+- Supports explicit seat mapping (`tgg_match.player_side` / `MatchPlayer.side`) and non-blocking live spectating in 2-to-4 player rooms: spectators advance on confirmed frames with zero rollback delay while active players never wait on or pace against them.
+- Bumps wire protocol to version 10 (cannot play against 1.0.0).
+
 ## 1.0.0
 
 - Made for mod API 1.0. It uses parts of the API that still change, so each tgg-melee update comes with a new version of it.

@@ -1,0 +1,16 @@
+{
+  "api": "tgg-melee/1",
+  "id": "tgg.friendlies",
+  "name": "Friendlies",
+  "version": "1.0.0",
+  "depends": {
+    "tgg.netplay": "^1.0.1"
+  },
+  "description": "2-to-4 player online friendlies: 2 play, 1-2 watch live, with King of the Hill, Rotation, and Manual modes.",
+  "icon": "icon.png",
+  "tags": [
+    "netplay",
+    "mode"
+  ],
+  "script": true
+}
