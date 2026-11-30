@@ -1,0 +1,29 @@
+{
+  "api": "tgg-melee/1",
+  "id": "tgg.combo-counter",
+  "name": "Combo Counter",
+  "version": "1.0.0",
+  "description": "Displays live hit counts, combo damage, and escalating hit flashes for every combo. Display-only so it works in Competitive queues.",
+  "icon": "icon.png",
+  "tags": [
+    "hud",
+    "visual"
+  ],
+  "script": true,
+  "settings": [
+    {
+      "key": "min_hits",
+      "label": "Minimum hits",
+      "default": 2,
+      "min": 1,
+      "max": 10,
+      "local": true
+    },
+    {
+      "key": "flash",
+      "label": "Tint on combos",
+      "default": true,
+      "local": true
+    }
+  ]
+}

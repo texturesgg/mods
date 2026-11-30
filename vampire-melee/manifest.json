@@ -1,0 +1,22 @@
+{
+  "api": "tgg-melee/1",
+  "id": "tgg.vampire-melee",
+  "name": "Vampire Melee",
+  "version": "1.0.0",
+  "description": "Every hit heals the attacker for a configurable share of the damage dealt, with rising green heal popups.",
+  "icon": "icon.png",
+  "tags": [
+    "mode",
+    "fighter"
+  ],
+  "script": true,
+  "settings": [
+    {
+      "key": "heal_percent",
+      "label": "Heal (% of damage)",
+      "default": 100,
+      "min": 25,
+      "max": 200
+    }
+  ]
+}

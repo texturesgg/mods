@@ -1,0 +1,22 @@
+{
+  "api": "tgg-melee/1",
+  "id": "tgg.black-ice",
+  "name": "Black Ice",
+  "version": "1.0.0",
+  "description": "Cuts traction to a tenth and air friction to a fifth with a dash boost and ice trails. Everyone wavedashes like Luigi.",
+  "icon": "icon.png",
+  "tags": [
+    "mode",
+    "fighter"
+  ],
+  "script": true,
+  "settings": [
+    {
+      "key": "traction",
+      "label": "Traction (%)",
+      "default": 10,
+      "min": 1,
+      "max": 50
+    }
+  ]
+}

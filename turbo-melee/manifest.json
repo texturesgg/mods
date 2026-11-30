@@ -1,0 +1,21 @@
+{
+  "api": "tgg-melee/1",
+  "id": "tgg.turbo-melee",
+  "name": "Turbo Melee",
+  "version": "1.0.0",
+  "description": "Cancel any attack on hit as soon as hitlag ends, letting you chain normals, aerials, specials, and movement freely.",
+  "icon": "icon.png",
+  "tags": [
+    "mode",
+    "fighter"
+  ],
+  "script": true,
+  "settings": [
+    {
+      "key": "flash",
+      "label": "Flash on cancel",
+      "default": true,
+      "local": true
+    }
+  ]
+}
