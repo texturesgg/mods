@@ -1,11 +1,10 @@
 # AGENTS.md
 
-Rules for agents working in this repository. The workspace guide in
-`~/dev/AGENTS.md` applies too; this file overrides it where they differ.
+Rules for agents working in this repository.
 
 Platform-wide facts (the other repositories, the merge and release policy for
-every repo, mod platform rules, identity, copy, test machines) are in the
-"Platform overview" section of `../core/AGENTS.md`. Read it first.
+every repo, mod platform rules, identity, copy) are in the "Platform overview"
+section of `../core/AGENTS.md`. Read it first.
 
 This repository is `texturesgg/mods` (public): the official mods for
 `tgg-melee`, one folder per mod. Read `README.md` for the current split
@@ -63,5 +62,5 @@ ci/build-all.sh <sdk-dir>
   private paths, or hostnames.
 - Credit upstream or third-party work in `CREDITS.md` (for example Slippi,
   UCF, Mbed TLS).
-- Follow `../tgg-melee-goals/copy-pass.md` for manifest descriptions, setting
-  labels, in-game text, and READMEs.
+- Keep manifest descriptions, setting labels, in-game text, and READMEs plain,
+  literal, and concise.
