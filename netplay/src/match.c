@@ -35,8 +35,10 @@
 #include "tgg/draw.h"
 #include "tgg/events.h"
 #include "tgg/game/events.h"
+#include "tgg/player.h"
 #include "tgg/rollback.h"
 #include "tgg/screen.h"
+#include "tgg/session.h"
 
 #include <dolphin/pad.h>
 #include <melee/ft/forward.h>
@@ -1157,8 +1159,64 @@ static void draw_hud_telemetry(const tgg_rect* b, double now)
     }
 }
 
-/* In-match netplay HUD: subtle ping/rollback readout, plus clear banners when
- * syncing start, stalling/reconnecting, or desynced */
+/* Player handle pill centered cleanly under each active player's HUD card */
+static void draw_hud_names(const tgg_rect* b)
+{
+    static const tgg_color port_col[4] = {
+        TGG_RGBA(246, 86, 86, 255),
+        TGG_RGBA(86, 156, 255, 255),
+        TGG_RGBA(250, 212, 72, 255),
+        TGG_RGBA(88, 224, 128, 255),
+    };
+    const float font = 12.5f;
+    const float pad_x = 7.0f;
+    const float dot_r = 2.6f;
+    const float dot_gap = 5.0f;
+    const float h = 19.0f;
+    const float max_text_w = 108.0f;
+    const tgg_color pill_bg = TGG_RGBA(9, 13, 32, 178);
+    const tgg_color pill_border = TGG_RGBA(106, 134, 226, 84);
+
+    for (int s = 0; s < ss.players; s++) {
+        if (!side_active(s)) {
+            continue;
+        }
+        const int port = mt.port_of_side[s];
+        if (port < 0 || port >= 4) {
+            continue;
+        }
+        const char* who = tgg_session_name(s);
+        if (who == NULL || who[0] == '\0') {
+            continue;
+        }
+        const float hx = tgg_player_hud_x((tgg_player) port);
+        const float hy = tgg_player_hud_y((tgg_player) port);
+        if (hx < 0.0f || hy < 0.0f) {
+            continue;
+        }
+        char fit[48];
+        tgg_draw_text_fit(fit, sizeof fit, font, max_text_w, who);
+        const float tw = tgg_draw_text_width(font, fit);
+        const float w = pad_x * 2.0f + dot_r * 2.0f + dot_gap + tw;
+        float x = hx - w * 0.5f;
+        if (x < b->x + 4.0f) {
+            x = b->x + 4.0f;
+        } else if (x + w > b->x + b->w - 4.0f) {
+            x = b->x + b->w - w - 4.0f;
+        }
+        float y = hy + 3.0f;
+        if (y + h > b->y + b->h - 3.0f) {
+            y = b->y + b->h - h - 3.0f;
+        }
+        tgg_ui_rounded_rect(x, y, w, h, 5.0f, pill_bg, pill_border, 1.0f);
+        tgg_draw_circle(x + pad_x + dot_r, y + h * 0.5f, dot_r, port_col[port]);
+        tgg_draw_text(x + pad_x + dot_r * 2.0f + dot_gap, y + (h - font) * 0.5f - 0.5f, font,
+                      TGG_UI_TEXT_PRIMARY, TGG_ALIGN_LEFT, fit);
+    }
+}
+
+/* In-match netplay HUD: subtle ping/rollback readout, player names under HUD,
+ * plus clear banners when syncing start, stalling/reconnecting, or desynced */
 static void on_hud(void)
 {
     if (!mt.live) {
@@ -1168,6 +1226,7 @@ static void on_hud(void)
     const double now = net_now_ms();
     if (!mt.over && ss.state == NETPLAY_PLAYING) {
         draw_hud_telemetry(&b, now);
+        draw_hud_names(&b);
     }
     if (mt.desync_frame >= 0) {
         char text[96];

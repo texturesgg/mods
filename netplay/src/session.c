@@ -1319,6 +1319,40 @@ int netplay_receive(void* buf, int cap, int* from)
     return n;
 }
 
+/* In non-team matches, give duplicate character+costume picks the team-match
+ * lighter/darker shade (StartMeleeData::players[i].sub_color, byte 0x7),
+ * matching Slippi so dittos are easy to tell apart. */
+static void apply_ditto_shades(uint8_t console[TGG_CONSOLE_MATCH_SIZE])
+{
+    if (console[0x8] != 0) {
+        return; /* teams already assign shades via gm_SetupSubColors */
+    }
+    for (int i = 0; i < 4; i++) {
+        uint8_t* pi = console + 0x60 + 0x24 * i;
+        if (pi[0x1] == TGG_PLAYER_NONE) {
+            continue;
+        }
+        uint8_t shade = pi[0x7];
+        for (int tries = 0; tries < 4 && shade < 3; tries++) {
+            int clash = 0;
+            for (int j = 0; j < i; j++) {
+                const uint8_t* pj = console + 0x60 + 0x24 * j;
+                if (pj[0x1] != TGG_PLAYER_NONE && pj[0x0] == pi[0x0] &&
+                    pj[0x3] == pi[0x3] && pj[0x7] == shade)
+                {
+                    clash = 1;
+                    break;
+                }
+            }
+            if (!clash) {
+                break;
+            }
+            shade++;
+        }
+        pi[0x7] = shade;
+    }
+}
+
 int netplay_play(const tgg_match* data)
 {
     if (ss.state != NETPLAY_CONNECTED) {
@@ -1331,13 +1365,15 @@ int netplay_play(const tgg_match* data)
         {
             return -1;
         }
+        tgg_match prepared = *data;
+        apply_ditto_shades(prepared.console);
         uint8_t msg[WIRE_MATCH_MSG_BYTES];
         sn.number = sn.last_number + 1;
         sn.seed = fresh_seed();
-        memcpy(sn.console, data->console, TGG_CONSOLE_MATCH_SIZE);
-        sn.flags = data->flags;
-        memcpy(sn.player_side, data->player_side, TGG_MATCH_PLAYERS);
-        encode_match_msg(msg, sn.number, sn.seed, data);
+        memcpy(sn.console, prepared.console, TGG_CONSOLE_MATCH_SIZE);
+        sn.flags = prepared.flags;
+        memcpy(sn.player_side, prepared.player_side, TGG_MATCH_PLAYERS);
+        encode_match_msg(msg, sn.number, sn.seed, &prepared);
         if (queue_all(MSG_MATCH, 0, msg, (int) sizeof msg, -1) != 0) {
             return -1;
         }
