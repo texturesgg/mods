@@ -1018,7 +1018,7 @@ static void on_panel(const tgg_panel* panel)
     const float x = panel->x, y = panel->y, w = panel->w, h = panel->h;
     netplay_info info;
     netplay_status(&info);
-    if (info.players < 2 || port >= info.players ||
+    if (queue_choosing() || info.players < 2 || port >= info.players ||
         (info.state != NETPLAY_CONNECTED && info.state != NETPLAY_STARTING))
     {
         return;

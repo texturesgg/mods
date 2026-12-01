@@ -124,6 +124,8 @@ int queue_autostart(const char* spec); /* 1 once its screen is up */
 int queue_shown(void);
 /* In a queue's search or match, the screen shown or not */
 int queue_busy(void);
+/* In a queue's solo character select (before searching or between matches) */
+int queue_choosing(void);
 struct tgg_companion_online;
 int queue_companion_state(struct tgg_companion_online* out);
 void queue_companion_stop(void);

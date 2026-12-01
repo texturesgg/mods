@@ -104,6 +104,7 @@ static struct {
     int games;      /* matches played with this opponent */
     int stage;      /* the host: this game's stage, -1 not drawn yet */
     int again_me, again_them;
+    int opponent_left; /* opponent dropped while we were on between-match CSS */
     double after_ms;
     char opponent[64];
     /* The host's stages not drawn yet with this opponent (draw_stage) */
@@ -200,6 +201,7 @@ static void reset_lobby(void)
     q.opened = 0;
     q.stage = -1;
     q.again_me = q.again_them = 0;
+    q.opponent_left = 0;
 }
 
 static void search(void)
@@ -218,13 +220,43 @@ static void search(void)
 static void chosen(const tgg_match* match)
 {
     q.choosing = 0;
-    if (match == NULL || tgg_match_character(match, 0) == NULL) {
+    if (match == NULL) {
         q.chose = -1;
         return;
     }
-    snprintf(q.character, sizeof q.character, "%s", tgg_match_character(match, 0));
-    q.costume = tgg_match_costume(match, 0);
-    q.chose = 1;
+    for (int p = 0; p < 4; p++) {
+        if (tgg_match_player(match, p) == TGG_PLAYER_HUMAN) {
+            const char* ch = tgg_match_character(match, p);
+            if (ch != NULL) {
+                snprintf(q.character, sizeof q.character, "%s", ch);
+                q.costume = tgg_match_costume(match, p);
+                q.chose = 1;
+                return;
+            }
+        }
+    }
+    q.chose = -1;
+}
+
+static void open_solo_css(void)
+{
+    static tgg_match preset;
+    const tgg_match* start = NULL;
+    if (q.character[0] != '\0') {
+        tgg_match_defaults(&preset);
+        tgg_match_set_player(&preset, 0, TGG_PLAYER_HUMAN);
+        if (tgg_match_set_character(&preset, 0, q.character) == 0) {
+            tgg_match_set_costume(&preset, 0, q.costume);
+            start = &preset;
+        }
+    }
+    tgg_match_choose_how how = { .start = start, .stage = "melee/battlefield" };
+    if (tgg_match_choose(&how, chosen) == 0) {
+        q.choosing = 1;
+    } else {
+        q.choosing = 0;
+        q.view = Q_MODES;
+    }
 }
 
 static void pick_mode(void)
@@ -412,6 +444,16 @@ static void frame(void)
     if (q.view == Q_LOBBY || q.view == Q_PLAYING || q.view == Q_AFTER) {
         read_messages();
         if (info.state == NETPLAY_FAILED || info.state == NETPLAY_OFF) {
+            if (q.view == Q_AFTER && q.chose == -1) {
+                /* Opponent left while on CSS and player chose Back */
+                q.chose = 0;
+                tgg_sound_menu(TGG_SOUND_BACK);
+                dc_netplay_close();
+                reset_lobby();
+                q.games = 0;
+                back_to_modes();
+                return;
+            }
             /* They left, or the link dropped: someone else */
             char note[160];
             snprintf(note, sizeof note, "%s left.", q.opponent[0] != '\0' ? q.opponent : "They");
@@ -420,6 +462,7 @@ static void frame(void)
             snprintf(dc.meet.note, sizeof dc.meet.note, "%s", note);
             reset_lobby();
             q.games = 0;
+            q.chose = 0;
             q.view = Q_SEARCH;
             return;
         }
@@ -489,13 +532,7 @@ static void frame(void)
         } else if (q.chose == -1) {
             q.view = Q_MODES;
         } else if (!q.choosing) {
-            /* The real character select; the stage comes from the queue's rule */
-            static const tgg_match_choose_how how = {.start = NULL, .stage = "melee/battlefield"};
-            if (tgg_match_choose(&how, chosen) == 0) {
-                q.choosing = 1;
-            } else {
-                q.view = Q_MODES;
-            }
+            open_solo_css();
         }
         break;
     case Q_SEARCH:
@@ -525,7 +562,27 @@ static void frame(void)
         const int yes = auto_yes() != NULL;
         const char* until = getenv("TGG_DIRECT_CONNECT_MATCHES");
         const int enough = until != NULL && q.games >= atoi(until);
-        if ((in & TGG_MENU_BACK) || (yes && enough) || now - q.after_ms > AGAIN_MS) {
+        if (q.chose == -1) {
+            /* Backed out of between-match CSS: leave opponent and find someone else */
+            q.chose = 0;
+            tgg_log("find a match: someone else");
+            meet_search_again();
+            reset_lobby();
+            q.games = 0;
+            q.view = Q_SEARCH;
+            break;
+        }
+        if (q.chose == 1) {
+            /* Confirmed character on between-match CSS: send fresh pick & ready */
+            q.chose = 0;
+            char msg[96];
+            snprintf(msg, sizeof msg, "qpick %s %d", q.character, q.costume);
+            send_text(msg);
+            q.sent_pick = 1;
+            q.again_me = 1;
+            q.after_ms = now;
+            send_text("qagain");
+        } else if ((in & TGG_MENU_BACK) || (yes && enough) || now - q.after_ms > AGAIN_MS) {
             tgg_sound_menu(TGG_SOUND_BACK);
             tgg_log("find a match: someone else");
             meet_search_again();
@@ -535,11 +592,15 @@ static void frame(void)
         } else if (((in & TGG_MENU_ACCEPT) || yes) && !q.again_me) {
             tgg_sound_menu(TGG_SOUND_ACCEPT);
             q.again_me = 1;
+            q.after_ms = now;
             send_text("qagain");
         }
         if (q.view == Q_AFTER && q.again_me && q.again_them) {
             tgg_log("find a match: again");
-            reset_lobby();
+            q.again_me = q.again_them = 0;
+            q.started = 0;
+            q.opened = 0;
+            q.stage = -1;
             q.view = Q_LOBBY;
         }
         break;
@@ -559,8 +620,13 @@ static void enter(int from_match)
     if (from_match && q.view == Q_PLAYING) {
         q.games++;
         tgg_log("find a match: game %d over", q.games);
+        reset_lobby();
         q.after_ms = tgg_net_time_ms();
+        q.chose = 0;
         q.view = Q_AFTER;
+        if (!auto_yes() && is_vs()) {
+            open_solo_css();
+        }
     }
 }
 
@@ -739,7 +805,9 @@ static void draw(void)
         }
         tgg_draw_text(320.0f, 178.0f, 24.0f, TGG_UI_TEXT_PRIMARY, TGG_ALIGN_CENTER, text);
         draw_ping_pill(226.0f);
-        hints[n_hints++] = (tgg_ui_hint) { TGG_UI_BTN_A, "Play again" };
+        if (!q.again_me) {
+            hints[n_hints++] = (tgg_ui_hint) { TGG_UI_BTN_A, "Play again" };
+        }
         hints[n_hints++] = (tgg_ui_hint) { TGG_UI_BTN_B, "Find someone else" };
         break;
     case Q_FAILED:
@@ -816,6 +884,69 @@ int queue_busy(void)
 {
     return (q.view >= Q_SEARCH && q.view <= Q_AFTER) || (q.view == Q_CHARACTER && q.choosing);
 }
+
+int queue_choosing(void)
+{
+    return q.choosing;
+}
+
+/* While the player is on the real CSS between matches (Q_AFTER + choosing),
+ * keep polling netplay so we receive the opponent's pick/ready or disconnect
+ * right away, and show a compact status bar at the top of CSS. */
+static void queue_bg_frame(void)
+{
+    if (q.view != Q_AFTER || !q.choosing) {
+        return;
+    }
+    meet_poll(&dc.meet);
+    read_messages();
+    netplay_info info;
+    netplay_status(&info);
+    if (info.state == NETPLAY_FAILED || info.state == NETPLAY_OFF) {
+        q.opponent_left = 1;
+    }
+}
+TGG_ON(frame, queue_bg_frame);
+
+static void queue_bg_hud(void)
+{
+    if (q.view != Q_AFTER || !q.choosing) {
+        return;
+    }
+    const char* opp = q.opponent[0] != '\0' ? q.opponent : "Opponent";
+    char line[160];
+    tgg_color color = TGG_UI_TEXT_PRIMARY;
+    if (q.opponent_left) {
+        snprintf(line, sizeof line,
+                 "%.20s left  |  Start: Find new opponent  |  Hold B: Back", opp);
+        color = TGG_UI_TEXT_GOLD;
+    } else if (q.again_them) {
+        snprintf(line, sizeof line,
+                 "%.20s is ready!  |  Start: Play Game %d  |  Hold B: Leave",
+                 opp, q.games + 1);
+        color = TGG_UI_TEXT_GOOD;
+    } else {
+        netplay_info info;
+        netplay_status(&info);
+        if (info.rtt_ms > 0.0f) {
+            snprintf(line, sizeof line,
+                     "vs %.20s (%.0f ms)  |  Game %d  |  Start: Ready  |  Hold B: Leave",
+                     opp, info.rtt_ms, q.games + 1);
+        } else {
+            snprintf(line, sizeof line,
+                     "vs %.20s  |  Game %d  |  Start: Ready  |  Hold B: Leave",
+                     opp, q.games + 1);
+        }
+    }
+    const float size = 11.5f;
+    const float w = tgg_draw_text_width(size, line) + 22.0f;
+    const float h = 20.0f;
+    const float x = 320.0f - w * 0.5f;
+    const float y = 2.0f;
+    tgg_ui_rounded_rect(x, y, w, h, 5.0f, TGG_UI_BG_PANEL_DEEP, TGG_UI_BORDER_BRIGHT, 1.0f);
+    tgg_draw_text(320.0f, y + 4.0f, size, color, TGG_ALIGN_CENTER, line);
+}
+TGG_ON(hud_draw, queue_bg_hud);
 
 int queue_companion_state(tgg_companion_online* out)
 {
