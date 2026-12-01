@@ -19,6 +19,7 @@ struct SlpFile {
     int port_used[4];
     /* Post-frame updates by port and internal character, for metadata */
     int characters[4][256];
+    char names[4][64];
     /* Added content by port (RecMatch), and each port's character */
     uint8_t ckind[4];
     char fighters[4][200];
@@ -67,6 +68,7 @@ SlpFile* slp_create(const char* path, const RecMatch* m)
     f->file = file;
     for (int port = 0; port < 4; port++) {
         f->ckind[port] = m->info[0x60 + 0x24 * port];
+        memcpy(f->names[port], m->names[port], sizeof f->names[port]);
         memcpy(f->fighters[port], m->fighters[port], sizeof f->fighters[port]);
         memcpy(f->costumes[port], m->costumes[port], sizeof f->costumes[port]);
     }
@@ -207,6 +209,13 @@ int slp_finish(SlpFile* f, const RecEnd* end, const char* start_at)
         const char name[2] = { (char) ('0' + port), '\0' };
         key(out, name);
         fputc('{', out);
+        if (f->names[port][0] != '\0') {
+            key(out, "names");
+            fputc('{', out);
+            key(out, "netplay");
+            string(out, f->names[port]);
+            fputc('}', out);
+        }
         key(out, "characters");
         fputc('{', out);
         for (int c = 0; c < 256; c++) {

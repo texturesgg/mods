@@ -25,6 +25,7 @@
 #include "tgg/files.h"
 #include "tgg/internal/companion.h"
 #include "tgg/rollback.h"
+#include "tgg/session.h"
 #include "tgg/settings.h"
 
 #include <melee/gm/forward.h>
@@ -127,7 +128,8 @@ static void on_setup(const tgg_match* setup)
         match_left = 0;
     }
     queued_pending = 0;
-    if (!enabled || gm_GetCurrentGameMode() != GM_VS ||
+    const u8 mode = gm_GetCurrentGameMode();
+    if (!enabled || (mode != GM_VS && mode != GM_TGG_SCREEN) ||
         (player_playing != NULL && player_playing() && !playback))
     {
         if (!busy) {
@@ -197,9 +199,34 @@ static void on_setup(const tgg_match* setup)
     }
     m.seed = *HSD_RandSeedPtr;
     m.frozen_stadium = tgg_mod_loaded("tgg.frozen-stadium") != NULL;
-    m.major_scene = (uint8_t) gm_GetCurrentGameMode();
+    m.major_scene = mode == GM_TGG_SCREEN ? GM_VS : mode;
     m.minor_scene = 2; /* in game */
     m.language = (uint8_t) lbLang_GetSavedLanguage();
+    for (int i = 0; i < 4; i++) {
+        m.side[i] = -1;
+    }
+    const int n_session = tgg_session_players();
+    if (n_session > 1) {
+        int has_explicit = 0;
+        for (int i = 0; i < 4; i++) {
+            if (tgg_match_player(setup, i) == TGG_PLAYER_HUMAN &&
+                tgg_match_player_side(setup, i) >= 0)
+            {
+                has_explicit = 1;
+                break;
+            }
+        }
+        int next_side = 0;
+        for (int i = 0; i < 4; i++) {
+            if (tgg_match_player(setup, i) != TGG_PLAYER_HUMAN) {
+                continue;
+            }
+            const int s = has_explicit ? tgg_match_player_side(setup, i) : next_side++;
+            if (s >= 0 && s < n_session) {
+                m.side[i] = (int8_t) s;
+            }
+        }
+    }
     if (busy) {
         queued = m;
         queued_pending = 1;
@@ -264,6 +291,15 @@ static void open_file(void)
     struct stat sb;
     for (int n = 2; stat(path, &sb) == 0 && n < 100; n++) {
         snprintf(path, sizeof path, "%s/Game_%s_%d.slp", dir, stamp, n);
+    }
+    for (int i = 0; i < 4; i++) {
+        match.names[i][0] = '\0';
+        if (match.side[i] >= 0) {
+            const char* who = tgg_session_name(match.side[i]);
+            if (who != NULL && who[0] != '\0') {
+                snprintf(match.names[i], sizeof match.names[i], "%s", who);
+            }
+        }
     }
     file = slp_create(path, &match);
     next = REC_FIRST_FRAME;

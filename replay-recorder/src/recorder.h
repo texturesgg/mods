@@ -70,6 +70,10 @@ typedef struct RecMatch {
     uint8_t frozen_stadium;
     uint8_t major_scene, minor_scene;
     uint8_t language;
+    /* Netplay session side for each port (-1 offline or CPU), and that player's
+     * display name resolved in presentation when the file opens. */
+    int8_t side[4];
+    char names[4][64];
     /* What a mod added, by port: the fighter's content id when it's one a mod
      * adds, and the added costume's; "" for none */
     char fighters[4][200];
