@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.2
+
+- Records matches started from custom screens such as Find a match (`GM_TGG_SCREEN`).
+- Writes online player names into replay metadata so replay lists identify players and match outcomes.
+
 ## 1.0.1
 
 - Notifies tgg-studio when a replay file finishes saving so the Replays list updates immediately.

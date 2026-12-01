@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.2
+
+- Applies a lighter shade to duplicate fighter and costume picks in non-team matches.
+- Shows player names below each fighter's HUD card during online matches.
+
 ## 1.0.1
 
 - Supports explicit seat mapping (`tgg_match.player_side` / `MatchPlayer.side`) and non-blocking live spectating in 2-to-4 player rooms: spectators advance on confirmed frames with zero rollback delay while active players never wait on or pace against them.

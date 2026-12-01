@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.2
+
+- Returns to solo character select between Find a match games with your last fighter and costume selected.
+
 ## 1.0.1
 
 - Reports live queue, room, and matched player state to tgg-studio over the companion channel, and accepts in-place queue search, room host/join/leave, and leave-match commands.

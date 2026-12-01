@@ -2,7 +2,7 @@
   "api": "tgg-melee/1",
   "id": "tgg.direct-connect",
   "name": "Direct connect",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "experimental": true,
   "depends": {
     "tgg.netplay": "^1.0",
