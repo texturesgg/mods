@@ -1191,7 +1191,7 @@ static void draw_hud_names(const tgg_rect* b)
         }
         const float hx = tgg_player_hud_x((tgg_player) port);
         const float hy = tgg_player_hud_y((tgg_player) port);
-        if (hx < 0.0f || hy < 0.0f) {
+        if (hy < 0.0f) {
             continue;
         }
         char fit[48];

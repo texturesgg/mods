@@ -151,9 +151,9 @@ tgg.on.hud_draw(function()
 		if view.age[p] >= SHOW or player == nil or player.kind ~= tgg.player.HUMAN then
 			continue
 		end
-		-- Where the game draws the percent: x its center, y the bottom of the HUD; below 0 without one
+		-- Where the game draws the percent: x its center, y the bottom of the HUD; y < 0 without one
 		local x, y = player.hud_x, player.hud_y
-		if x < 0 then
+		if y < 0 then
 			continue
 		end
 		local left = SHOW - view.age[p]

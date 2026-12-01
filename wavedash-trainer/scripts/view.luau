@@ -197,7 +197,7 @@ tgg.on.hud_draw(function()
 			continue
 		end
 		local x, y = player.hud_x, player.hud_y
-		if x < 0 then
+		if y < 0 then
 			continue
 		end
 		local r = view.shown[p]

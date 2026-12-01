@@ -112,7 +112,7 @@ tgg.on.hud_draw(function()
 		end
 
 		local player = tgg.player.at(i - 1)
-		if player == nil or player.hud_x < 0 then
+		if player == nil or player.hud_y < 0 then
 			continue
 		end
 

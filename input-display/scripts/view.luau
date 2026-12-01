@@ -355,7 +355,7 @@ local function panel_origin(w: number, h: number): (number, number)
 		local n_huds = 0
 		for i = 0, 3 do
 			local pl = tgg.player.at(i)
-			if pl ~= nil and pl.kind ~= tgg.player.NONE and pl.hud_x >= 0 then
+			if pl ~= nil and pl.kind ~= tgg.player.NONE and pl.hud_y >= 0 then
 				n_huds += 1
 				hud_x0[n_huds] = pl.hud_x - 72
 				hud_x1[n_huds] = pl.hud_x + 72
