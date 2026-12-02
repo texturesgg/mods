@@ -1,0 +1,15 @@
+{
+  "api": "tgg-melee/1",
+  "api_version": "1.1",
+  "id": "tgg.asset-hotreload",
+  "name": "Asset Hot-Reload",
+  "version": "1.0.0",
+  "description": "Live-reload character and stage .dat files offline from Blender or any DAT editor. Swaps active fighters in-place without resetting the camera.",
+  "icon": "icon.png",
+  "class": "offline",
+  "tags": [
+    "visual",
+    "quality-of-life"
+  ],
+  "script": true
+}

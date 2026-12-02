@@ -12,6 +12,7 @@ Most are Luau scripts: a folder with `manifest.json` (`"script": true`), `script
 | Modes | `friendlies`, `black-ice`, `vampire-melee`, `turbo-melee` |
 | HUD | `combo-counter` |
 | Practice | `input-display`, `lcancel-trainer`, `ledgedash-trainer`, `wavedash-trainer`, `lcancel-drill`, `ledgedash-drill`, `wavedash-drill`, `practice-menu`, `save-states` |
+| Creator | `asset-hotreload` |
 
 The rest are C, for what a script can't do: sockets, files, replays, loading files from outside
 the mod, and patches to the game's own functions. Those are `netplay`, `direct-connect`,
